@@ -123,6 +123,94 @@ class FirestoreService {
     }
   }
 
+  /// Menambahkan transaksi baru ke koleksi `transactions`.
+  Future<void> addTransaction(TransactionModel transaction) async {
+    _validateActiveUser(transaction.userId);
+    if (transaction.amount <= 0) {
+      throw const FirestoreException('Nominal harus berupa angka lebih dari 0.');
+    }
+
+    try {
+      await _firestore
+          .collection(_transactionsCollection)
+          .add(transaction.toMap(useServerTimestamp: true))
+          .timeout(_requestTimeout);
+    } catch (error) {
+      throw _convertError(error);
+    }
+  }
+
+  /// Memperbarui data transaksi milik pengguna tanpa mengubah `user_id` dan `created_at`.
+  Future<void> updateTransaction(TransactionModel transaction) async {
+    _validateActiveUser(transaction.userId);
+    if (transaction.id.isEmpty) {
+      throw const FirestoreException('ID transaksi tidak valid.');
+    }
+    if (transaction.amount <= 0) {
+      throw const FirestoreException('Nominal harus berupa angka lebih dari 0.');
+    }
+
+    try {
+      final docRef =
+          _firestore.collection(_transactionsCollection).doc(transaction.id);
+      final snapshot = await docRef.get().timeout(_requestTimeout);
+
+      if (!snapshot.exists) {
+        throw const FirestoreException('Data transaksi tidak ditemukan.');
+      }
+
+      final ownerId = snapshot.data()?['user_id'] as String?;
+      if (ownerId != transaction.userId) {
+        throw const FirestoreException(
+          'Anda tidak memiliki izin untuk mengubah transaksi ini.',
+        );
+      }
+
+      await docRef.update({
+        'title': transaction.title,
+        'amount': transaction.amount,
+        'type': transaction.type,
+        'category_id': transaction.categoryId,
+        'category_name': transaction.categoryName,
+        'date': Timestamp.fromDate(transaction.date),
+      }).timeout(_requestTimeout);
+    } catch (error) {
+      throw _convertError(error);
+    }
+  }
+
+  /// Menghapus transaksi milik pengguna dari koleksi `transactions`.
+  Future<void> deleteTransaction({
+    required String userId,
+    required String transactionId,
+  }) async {
+    _validateActiveUser(userId);
+    if (transactionId.isEmpty) {
+      throw const FirestoreException('ID transaksi tidak valid.');
+    }
+
+    try {
+      final docRef =
+          _firestore.collection(_transactionsCollection).doc(transactionId);
+      final snapshot = await docRef.get().timeout(_requestTimeout);
+
+      if (!snapshot.exists) {
+        throw const FirestoreException('Data transaksi tidak ditemukan.');
+      }
+
+      final ownerId = snapshot.data()?['user_id'] as String?;
+      if (ownerId != userId) {
+        throw const FirestoreException(
+          'Anda tidak memiliki izin untuk menghapus transaksi ini.',
+        );
+      }
+
+      await docRef.delete().timeout(_requestTimeout);
+    } catch (error) {
+      throw _convertError(error);
+    }
+  }
+
   /// Mengurutkan transaksi dari tanggal terbaru ke terlama di sisi aplikasi.
   void _sortByNewestDate(List<TransactionModel> items) {
     items.sort((a, b) {

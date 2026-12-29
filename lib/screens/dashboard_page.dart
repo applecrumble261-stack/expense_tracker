@@ -9,6 +9,7 @@ import '../services/auth_service.dart';
 import '../services/firestore_service.dart';
 import '../widgets/summary_card.dart';
 import '../widgets/transaction_tile.dart';
+import 'transaction_form_page.dart';
 
 /// Halaman Dashboard utama: ringkasan saldo, filter, dan daftar transaksi pengguna.
 class DashboardPage extends StatefulWidget {
@@ -258,6 +259,94 @@ class _DashboardPageState extends State<DashboardPage> {
     });
   }
 
+  Future<void> _openTransactionForm({TransactionModel? existing}) async {
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => TransactionFormPage(
+          userId: widget.user.uid,
+          firestoreService: _firestoreService,
+          existingTransaction: existing,
+          availableCategories: _availableCategories,
+        ),
+      ),
+    );
+
+    if (saved == true && mounted) {
+      _showSuccessSnackBar(
+        existing != null
+            ? 'Transaksi berhasil diperbarui.'
+            : 'Transaksi berhasil ditambahkan.',
+      );
+    }
+  }
+
+  Future<void> _confirmAndDeleteTransaction(
+    TransactionModel transaction,
+  ) async {
+    final colorScheme = Theme.of(context).colorScheme;
+    final titleLabel =
+        transaction.title.isNotEmpty ? transaction.title : 'Tanpa Judul';
+
+    final shouldDelete = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Konfirmasi Hapus'),
+          content: Text(
+            'Apakah Anda yakin ingin menghapus transaksi "$titleLabel"?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: colorScheme.error,
+                foregroundColor: colorScheme.onError,
+                minimumSize: const Size(88, 40),
+              ),
+              child: const Text('Hapus'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (shouldDelete != true || !mounted) {
+      return;
+    }
+
+    try {
+      await _firestoreService.deleteTransaction(
+        userId: widget.user.uid,
+        transactionId: transaction.id,
+      );
+      if (!mounted) return;
+      _showSuccessSnackBar('Transaksi berhasil dihapus.');
+    } on FirestoreException catch (e) {
+      if (!mounted) return;
+      _showErrorSnackBar(e.message);
+    } catch (_) {
+      if (!mounted) return;
+      _showErrorSnackBar('Gagal menghapus transaksi. Silakan coba lagi.');
+    }
+  }
+
+  void _showSuccessSnackBar(String message) {
+    final colorScheme = Theme.of(context).colorScheme;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: colorScheme.secondary,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+  }
+
   Future<void> _confirmAndLogout() async {
     final shouldLogout = await showDialog<bool>(
       context: context,
@@ -348,6 +437,13 @@ class _DashboardPageState extends State<DashboardPage> {
           ),
         ],
       ),
+      floatingActionButton: FloatingActionButton(
+        onPressed: _isLoggingOut ? null : () => _openTransactionForm(),
+        backgroundColor: theme.colorScheme.primary,
+        foregroundColor: theme.colorScheme.onPrimary,
+        tooltip: 'Tambah Transaksi',
+        child: const Icon(Icons.add_rounded),
+      ),
       body: SafeArea(
         child: RefreshIndicator(
           onRefresh: _handleRefresh,
@@ -356,7 +452,7 @@ class _DashboardPageState extends State<DashboardPage> {
               constraints: const BoxConstraints(maxWidth: 720),
               child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 88),
                 children: [
                   _buildGreetingHeader(theme),
                   const SizedBox(height: 16),
@@ -693,7 +789,7 @@ class _DashboardPageState extends State<DashboardPage> {
               ),
               const SizedBox(height: 6),
               Text(
-                'Tambahkan data transaksi pada koleksi transactions untuk mulai melihat ringkasan keuangan Anda.',
+                'Tekan tombol + di pojok kanan bawah untuk mulai mencatat pemasukan atau pengeluaran pertama Anda.',
                 textAlign: TextAlign.center,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: colorScheme.onSurface.withValues(alpha: 0.65),
@@ -740,7 +836,11 @@ class _DashboardPageState extends State<DashboardPage> {
     return Column(
       children: [
         for (var i = 0; i < filtered.length; i++) ...[
-          TransactionTile(transaction: filtered[i]),
+          TransactionTile(
+            transaction: filtered[i],
+            onTap: () => _openTransactionForm(existing: filtered[i]),
+            onDelete: () => _confirmAndDeleteTransaction(filtered[i]),
+          ),
           if (i < filtered.length - 1) const SizedBox(height: 10),
         ],
       ],
