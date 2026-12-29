@@ -1,20 +1,38 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'firebase_options.dart';
-import 'models/user_model.dart';
+import 'screens/dashboard_page.dart';
 import 'screens/login_page.dart';
 import 'services/auth_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  const initTimeout = Duration(seconds: 15);
   String? initError;
   try {
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
-    );
+    ).timeout(initTimeout);
+
+    // Pastikan sesi login Web tersimpan secara lokal agar tetap aktif saat tab ditutup.
+    if (kIsWeb) {
+      try {
+        await FirebaseAuth.instance
+            .setPersistence(Persistence.LOCAL)
+            .timeout(initTimeout);
+      } catch (_) {
+        // Jangan blokir aplikasi jika penyimpanan lokal browser dibatasi.
+      }
+    }
+  } on TimeoutException {
+    initError =
+        'Waktu tunggu inisialisasi Firebase habis. Periksa koneksi internet Anda lalu muat ulang aplikasi.';
   } catch (_) {
     initError =
         'Gagal menginisialisasi Firebase. Periksa koneksi internet dan konfigurasi aplikasi.';
@@ -190,268 +208,12 @@ class _AuthGateState extends State<AuthGate> {
           return LoginPage(authService: _authService);
         }
 
-        return _TemporaryHomePage(
+        return DashboardPage(
           key: ValueKey(user.uid),
           user: user,
           authService: _authService,
         );
       },
-    );
-  }
-}
-
-/// Halaman beranda sementara sebelum DashboardPage dibuat pada fitur berikutnya.
-class _TemporaryHomePage extends StatefulWidget {
-  final User user;
-  final AuthService authService;
-
-  const _TemporaryHomePage({
-    super.key,
-    required this.user,
-    required this.authService,
-  });
-
-  @override
-  State<_TemporaryHomePage> createState() => _TemporaryHomePageState();
-}
-
-class _TemporaryHomePageState extends State<_TemporaryHomePage> {
-  UserModel? _profile;
-  bool _isLoadingProfile = true;
-  bool _isLoggingOut = false;
-  String? _profileError;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadUserProfile();
-  }
-
-  Future<void> _loadUserProfile() async {
-    setState(() {
-      _isLoadingProfile = true;
-      _profileError = null;
-    });
-
-    try {
-      final profile = await widget.authService.getUserProfile(widget.user.uid);
-      if (!mounted) return;
-      setState(() {
-        _profile = profile;
-      });
-    } on AuthException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _profileError = e.message;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _profileError = 'Gagal memuat profil pengguna. Silakan coba lagi.';
-      });
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isLoadingProfile = false;
-        });
-      }
-    }
-  }
-
-  Future<void> _confirmAndLogout() async {
-    final shouldLogout = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: const Text('Konfirmasi Keluar'),
-          content: const Text('Apakah Anda yakin ingin keluar?'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('Batal'),
-            ),
-            ElevatedButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              style: ElevatedButton.styleFrom(minimumSize: const Size(88, 40)),
-              child: const Text('Keluar'),
-            ),
-          ],
-        );
-      },
-    );
-
-    if (shouldLogout != true || !mounted) {
-      return;
-    }
-
-    setState(() => _isLoggingOut = true);
-
-    try {
-      await widget.authService.logout();
-    } on AuthException catch (e) {
-      if (!mounted) return;
-      _showErrorSnackBar(e.message);
-    } catch (_) {
-      if (!mounted) return;
-      _showErrorSnackBar('Gagal keluar dari akun. Silakan coba lagi.');
-    } finally {
-      if (mounted) {
-        setState(() => _isLoggingOut = false);
-      }
-    }
-  }
-
-  void _showErrorSnackBar(String message) {
-    final colorScheme = Theme.of(context).colorScheme;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(message),
-          backgroundColor: colorScheme.error,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final displayEmail = _profile?.email.isNotEmpty == true
-        ? _profile!.email
-        : (widget.user.email ?? '-');
-    final displayName = _profile?.name.trim() ?? '';
-
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Expense Tracker'),
-        actions: [
-          IconButton(
-            onPressed: _isLoggingOut ? null : _confirmAndLogout,
-            icon: _isLoggingOut
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.logout_rounded),
-            tooltip: 'Keluar',
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      CircleAvatar(
-                        radius: 36,
-                        backgroundColor: colorScheme.primary.withValues(
-                          alpha: 0.12,
-                        ),
-                        child: Icon(
-                          Icons.person_rounded,
-                          size: 40,
-                          color: colorScheme.primary,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      if (_isLoadingProfile) ...[
-                        const Center(child: CircularProgressIndicator()),
-                        const SizedBox(height: 12),
-                        Text(
-                          'Memuat profil pengguna...',
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.bodyMedium,
-                        ),
-                      ] else ...[
-                        Text(
-                          displayName.isNotEmpty
-                              ? 'Halo, $displayName!'
-                              : 'Halo!',
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.headlineSmall?.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          displayEmail,
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: colorScheme.onSurface.withValues(alpha: 0.7),
-                          ),
-                        ),
-                        if (_profileError != null) ...[
-                          const SizedBox(height: 16),
-                          Container(
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: colorScheme.error.withValues(alpha: 0.08),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Column(
-                              children: [
-                                Text(
-                                  _profileError!,
-                                  textAlign: TextAlign.center,
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: colorScheme.error,
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                TextButton.icon(
-                                  onPressed: _loadUserProfile,
-                                  icon: const Icon(Icons.refresh_rounded),
-                                  label: const Text('Coba Lagi'),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ] else if (displayName.isEmpty) ...[
-                          const SizedBox(height: 12),
-                          Text(
-                            'Data nama lengkap belum ditemukan di Firestore.',
-                            textAlign: TextAlign.center,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colorScheme.onSurface.withValues(
-                                alpha: 0.6,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                      const SizedBox(height: 24),
-                      ElevatedButton.icon(
-                        onPressed: _isLoggingOut ? null : _confirmAndLogout,
-                        icon: _isLoggingOut
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2.5,
-                                ),
-                              )
-                            : const Icon(Icons.logout_rounded),
-                        label: const Text('Keluar'),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
