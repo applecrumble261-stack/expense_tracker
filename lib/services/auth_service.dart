@@ -163,6 +163,46 @@ class AuthService {
     }
   }
 
+  /// Memperbarui field `name` pada dokumen profil pengguna di koleksi `users`.
+  /// Tidak menimpa `user_id`, `email`, maupun `created_at`.
+  Future<void> updateUserName({
+    required String userId,
+    required String name,
+  }) async {
+    final activeUser = _auth.currentUser;
+    if (activeUser == null || activeUser.uid != userId) {
+      throw const AuthException(
+        'Sesi pengguna tidak valid. Silakan masuk kembali.',
+      );
+    }
+
+    final trimmedName = name.trim();
+    if (trimmedName.isEmpty) {
+      throw const AuthException('Nama lengkap wajib diisi.');
+    }
+    if (trimmedName.length < 2) {
+      throw const AuthException('Nama lengkap minimal 2 karakter.');
+    }
+
+    try {
+      await _firestore
+          .collection(_usersCollection)
+          .doc(userId)
+          .update({'name': trimmedName})
+          .timeout(_requestTimeout);
+    } on TimeoutException {
+      throw const AuthException(_timeoutMessage);
+    } on FirebaseException catch (e) {
+      throw AuthException(_mapFirestoreErrorMessage(e.code));
+    } on AuthException {
+      rethrow;
+    } catch (_) {
+      throw const AuthException(
+        'Gagal memperbarui nama lengkap. Silakan coba lagi.',
+      );
+    }
+  }
+
   /// Mengakhiri sesi pengguna saat ini (Logout).
   Future<void> logout() async {
     try {

@@ -9,6 +9,7 @@ import '../services/auth_service.dart';
 import '../services/firestore_service.dart';
 import '../widgets/summary_card.dart';
 import '../widgets/transaction_tile.dart';
+import 'profile_page.dart';
 import 'transaction_form_page.dart';
 
 /// Halaman Dashboard utama: ringkasan saldo, filter, dan daftar transaksi pengguna.
@@ -36,11 +37,10 @@ class _DashboardPageState extends State<DashboardPage> {
   StreamSubscription<List<TransactionModel>>? _transactionsSubscription;
   Timer? _loadTimeoutTimer;
 
-  // State profil pengguna (Fitur 1)
+  // State profil pengguna (Fitur 1 & 4)
   UserModel? _profile;
   bool _isLoadingProfile = true;
   String? _profileError;
-  bool _isLoggingOut = false;
 
   // State transaksi & kategori (Fitur 2)
   List<TransactionModel> _allTransactions = [];
@@ -347,48 +347,19 @@ class _DashboardPageState extends State<DashboardPage> {
       );
   }
 
-  Future<void> _confirmAndLogout() async {
-    final shouldLogout = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: const Text('Konfirmasi Keluar'),
-          content: const Text('Apakah Anda yakin ingin keluar?'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('Batal'),
-            ),
-            ElevatedButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              style: ElevatedButton.styleFrom(
-                minimumSize: const Size(88, 40),
-              ),
-              child: const Text('Keluar'),
-            ),
-          ],
-        );
-      },
+  Future<void> _openProfilePage() async {
+    final updated = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => ProfilePage(
+          user: widget.user,
+          authService: widget.authService,
+          initialProfile: _profile,
+        ),
+      ),
     );
 
-    if (shouldLogout != true || !mounted) {
-      return;
-    }
-
-    setState(() => _isLoggingOut = true);
-
-    try {
-      await widget.authService.logout();
-    } on AuthException catch (e) {
-      if (!mounted) return;
-      _showErrorSnackBar(e.message);
-    } catch (_) {
-      if (!mounted) return;
-      _showErrorSnackBar('Gagal keluar dari akun. Silakan coba lagi.');
-    } finally {
-      if (mounted) {
-        setState(() => _isLoggingOut = false);
-      }
+    if (updated == true && mounted) {
+      await _loadUserProfile();
     }
   }
 
@@ -425,20 +396,14 @@ class _DashboardPageState extends State<DashboardPage> {
         title: const Text('Expense Tracker'),
         actions: [
           IconButton(
-            onPressed: _isLoggingOut ? null : _confirmAndLogout,
-            icon: _isLoggingOut
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.logout_rounded),
-            tooltip: 'Keluar',
+            onPressed: _openProfilePage,
+            icon: const Icon(Icons.person_outline_rounded),
+            tooltip: 'Pengaturan Profil',
           ),
         ],
       ),
       floatingActionButton: FloatingActionButton(
-        onPressed: _isLoggingOut ? null : () => _openTransactionForm(),
+        onPressed: () => _openTransactionForm(),
         backgroundColor: theme.colorScheme.primary,
         foregroundColor: theme.colorScheme.onPrimary,
         tooltip: 'Tambah Transaksi',
@@ -452,7 +417,7 @@ class _DashboardPageState extends State<DashboardPage> {
               constraints: const BoxConstraints(maxWidth: 720),
               child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 88),
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 112),
                 children: [
                   _buildGreetingHeader(theme),
                   const SizedBox(height: 16),
